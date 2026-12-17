@@ -29,7 +29,7 @@
 
 \section{Problem}
 
-Store a sequence of $n = 2^k - 1$ numbers, all initially $0$, and support:
+Store a sequence of $n$ numbers, all initially $0$, and support:
 \begin{enumerate}
   \item \op{Init}$(n)$: create the all-zero sequence.
   \item \op{Shift}$(i, j, \Delta)$: add $\Delta$ to every value in positions $i..j$.
@@ -37,20 +37,26 @@ Store a sequence of $n = 2^k - 1$ numbers, all initially $0$, and support:
   \item \op{Minimum}$(i, j)$: return the smallest value in positions $i..j$.
 \end{enumerate}
 Positions are numbered from $0$ and ranges are inclusive. $\alpha$ may be any number,
-including negative numbers and $0$. The homework asked for this in four steps:
+including negative numbers and $0$. The homework asked for this with $n = 2^k - 1$, in four
+steps:
 (a)~\op{Minimum} on static data in $O(\log n)$;
 (b)~adding \op{Shift};
 (c)~adding \op{Scale};
 (d)~all three in $O(\log n)$ with \op{Init} in $O(1)$.
-The structure below does all four at once. Removing the parts a step does not need
-gives the answer to that step.
+The structure below does all four at once, for any $n \ge 1$.
+
+We designed this in early 2024 without knowing about segment trees. It turns out to be a
+segment tree with lazy propagation, laid out differently: every node holds one value of the
+sequence, in in-order position, and the bottom two values of each subtree live in their
+parent. Section~\ref{sec:perf} compares the two.
 
 \section{Structure}
 
 \paragraph{Tags.}
-A \emph{tag} is a pair $(\alpha, \Delta)$ standing for the map $x \mapsto \alpha x + \Delta$.
+A \emph{tag} is a pair $(\alpha, \Delta)$ standing for the map $x \mapsto \alpha x + \Delta$,
+or equally the matrix $\left[\begin{smallmatrix}\alpha & \Delta\\ 0 & 1\end{smallmatrix}\right]$.
 \op{Shift} by $\Delta$ is the tag $(1,\Delta)$ and \op{Scale} by $\alpha$ is $(\alpha, 0)$.
-Applying tag $f$ after tag $g$ gives one tag:
+Applying tag $f$ after tag $g$ gives one tag, the matrix product:
 \[
   (\alpha_f, \Delta_f) \circ (\alpha_g, \Delta_g) = (\alpha_f \alpha_g,\; \alpha_f \Delta_g + \Delta_f).
 \]
@@ -65,34 +71,24 @@ A tag is monotone, so it maps an interval to an interval:
     [\alpha hi + \Delta,\; \alpha lo + \Delta] & \alpha < 0.
   \end{cases}
 \]
-A negative $\alpha$ swaps the ends. This is the only reason we store the maximum
-as well as the minimum. If $\alpha = 0$ both ends become $\Delta$.
+A negative $\alpha$ swaps the ends. This is the only reason we track maxima as well as
+minima. If $\alpha = 0$ both ends become $\Delta$.
 
-\paragraph{Nodes.}
-For $n \ge 3$ we use a perfect binary tree of height $H = \log_2(n+1) - 2$ with
-$(n-1)/2$ nodes. Each node stores
-\[
-  \texttt{Data} =
-  \begin{bmatrix}
-    \Delta_L & \Delta & \Delta_R \\
-    \alpha_L & \alpha & \alpha_R \\
-    [\mathit{min}, \mathit{max}] & h & \mathit{idx}
-  \end{bmatrix}
-\]
-(the ``matrix'' in the name), plus pointers to its two children. The columns are three tags:
-$(\alpha_L,\Delta_L)$ applies to the whole left subtree, $(\alpha,\Delta)$ to the node's own
-position $\mathit{idx}$, and $(\alpha_R,\Delta_R)$ to the whole right subtree.
-$h$ is the node's height.
-
-\paragraph{Positions.}
-The root has $h = H$ and $\mathit{idx} = (n-1)/2$. A node with height $h$ and index
-$\mathit{idx}$ has children with height $h-1$ and indices $\mathit{idx} \mp 2^h$. Each of
-its subtrees covers $w = 2^{h+1}-1$ positions: $\mathit{idx}-w..\mathit{idx}-1$ on the left
-and $\mathit{idx}+1..\mathit{idx}+w$ on the right. A node with $h = 0$ has no real children.
-Its left and right ``pseudo-children'' are the single positions $\mathit{idx} \pm 1$, and
-their values are held only in the node's left and right tags. An in-order walk that includes
-the pseudo-children visits positions $0, 1, \dots, n-1$ in order. Figure~\ref{fig:n7} shows
-$n = 7$.
+\paragraph{Shape.}
+Let $N \ge \max(n, 3)$ be the smallest number of the form $2^K - 1$. We use a perfect
+binary tree on positions $0..N-1$; positions $n..N-1$ are padding that is never updated or
+queried. It is easiest to number positions from $1$: let $q = \text{position} + 1$, and let
+$L(q)$ be the lowest set bit of $q$.
+\begin{itemize}
+  \item Even $q$ are the \emph{nodes}. There are $(N-1)/2$ of them, and the root is
+    $q = (N+1)/2$. Node $q$'s subtree covers $q - L + 1 \,..\, q + L - 1$ with
+    $L = L(q)$, and its children are $q \mp L/2$.
+  \item Odd $q$ are \emph{pseudo-children} of the nodes with $L = 2$. They are not stored:
+    their values live in their parent.
+\end{itemize}
+The tree has height $H = K - 2$, counting only nodes. Figure~\ref{fig:n7} shows $N = 7$.
+Since a node's position, height and children all follow from $q$, the code needs no
+pointers: node $q$'s data sits at index $q/2$ of a few flat arrays.
 
 \begin{figure}[h]
 \centering
@@ -102,125 +98,161 @@ $n = 7$.
   level distance=12mm,
   level 1/.style={sibling distance=40mm},
   level 2/.style={sibling distance=18mm}]
-\node[real] {3}
-  child {node[real] {1}
-    child {node[pseudo] {0}}
-    child {node[pseudo] {2}}}
-  child {node[real] {5}
-    child {node[pseudo] {4}}
-    child {node[pseudo] {6}}};
+\node[real] {4}
+  child {node[real] {2}
+    child {node[pseudo] {1}}
+    child {node[pseudo] {3}}}
+  child {node[real] {6}
+    child {node[pseudo] {5}}
+    child {node[pseudo] {7}}};
 \end{tikzpicture}
-\caption{$n = 7$, $H = 1$. Solid nodes are stored (three of them). Dashed pseudo-children
-are not stored: their values live in the tags of their parent.}
+\caption{$N = 7$, $H = 1$, labelled by $q = \text{position} + 1$. Solid nodes are stored;
+dashed pseudo-children live in their parent.}
 \label{fig:n7}
 \end{figure}
 
-\paragraph{The case $n = 1$.}
-The tree would have height $-1$, so instead we store the single value $v$.
-\op{Shift} sets $v \gets v + \Delta$, \op{Scale} sets $v \gets \alpha v$, and
-\op{Minimum} returns $v$. Each takes $O(1)$.
+\paragraph{Node data.}
+Each node stores
+\[
+  \texttt{Data} =
+  \begin{bmatrix}
+    \alpha_L & v & \alpha_R \\
+    \Delta_L &   & \Delta_R \\
+    [\mathit{lo}_L, \mathit{hi}_L] & & [\mathit{lo}_R, \mathit{hi}_R]
+  \end{bmatrix}
+\]
+(the ``matrix'' in the name):
+\begin{itemize}
+  \item $v$ is the node's own value;
+  \item $(\alpha_L,\Delta_L)$ is a tag on its whole left subtree, and
+    $[\mathit{lo}_L,\mathit{hi}_L]$ is the min and max of that subtree with this tag applied;
+  \item likewise on the right.
+\end{itemize}
+For a node with $L = 2$ the left ``subtree'' is one pseudo-child, and
+$\mathit{lo}_L = \mathit{hi}_L$ is its value.
 
 \paragraph{Invariant.}
-The value at a position is $0$ with every tag on the path to it applied, nearest tag first:
-the node's own tag for a real node, then the side tags of its ancestors.
-For each node $u$:
-
-\begin{invariant}
-$[\mathit{min}, \mathit{max}]$ of $u$ is the smallest and largest value in $u$'s subtree,
-counting $u$'s own tags and those below it, but \emph{not} the tags of $u$'s ancestors.
-\end{invariant}
-
-Ancestors' tags are applied on the fly during queries. Leaving them out of the stored
-interval is what lets a tag on a whole subtree cost $O(1)$: nothing below it has to change.
+The true value at a position is its stored value with the side tags of all its ancestors
+applied, nearest first. Everything a node stores leaves out its ancestors' tags. So a tag on a
+whole subtree costs $O(1)$: nothing below it has to change.
 
 \section{Operations}
 
-\op{Shift} and \op{Scale} are the same operation, \op{Update}$(u, i, j, f)$, with
-$f = (1, \Delta)$ or $f = (\alpha, 0)$. It is called on the root with $i..j$ already
-inside $u$'s subtree.
-\begin{enumerate}
-  \item If $i \le \mathit{idx} \le j$, set $u$'s own tag to $f \circ (\alpha, \Delta)$.
-  \item For each side, intersect $i..j$ with that side's range.
-  \begin{itemize}
-    \item Empty: do nothing.
-    \item The whole side: set that side tag to $f \circ (\text{side tag})$. Do not descend.
-    \item Part of the side (only possible when $h > 0$): \emph{push} the side tag into the
-      child, then call \op{Update} on the child with the intersected range.
-  \end{itemize}
-  \item \emph{Fix}: recompute $u$'s $[\mathit{min},\mathit{max}]$ as the smallest interval
-    containing $\Delta$ (the own tag applied to $0$), the left tag applied to the left
-    child's interval, and the right tag applied to the right child's interval. For a
-    pseudo-child or a child not yet created (Section~\ref{sec:init}), the child's
-    interval is $[0,0]$.
-\end{enumerate}
-
-\emph{Push} moves a side tag $g$ down one level: compose $g$ on top of all three of the
-child's tags, map the child's $[\mathit{min},\mathit{max}]$ through $g$, and reset $g$ to
-$(1,0)$. Values do not change, because every value in the child's subtree passes through
-exactly one of the child's tags. Without the push, the new tag $f$ would have to go
-\emph{under} $g$, which needs $g^{-1}$ and fails when $\alpha = 0$.
-
-\op{Minimum}$(i,j)$ walks down the same way without changing anything. It carries $t$, the
-composition of the ancestor tags passed so far, starting from $(1,0)$. At node $u$:
+\op{Shift} and \op{Scale} are one operation, \op{Update}$(i, j, f)$, with $f = (1, \Delta)$ or
+$f = (\alpha, 0)$. It uses three steps on a node:
 \begin{itemize}
-  \item If $i \le \mathit{idx} \le j$, the candidate is $(t \circ (\alpha,\Delta))$ applied to $0$.
-  \item For a side covered completely, or a child not yet created, the candidate is
-    $t \circ (\text{side tag})$ applied to the child's interval.
-  \item For a side covered partly, recurse into the child with $t \circ (\text{side tag})$.
+  \item \emph{Tag a side}: compose $f$ onto that side's tag and map that side's interval
+    through $f$.
+  \item \emph{Push a side}: compose the side tag $g$ onto the child's two tags, map the child's
+    $v$ and two intervals through $g$, and reset $g$ to $(1,0)$. No value changes, and the
+    parent's interval for that side stays correct. Pushing is what lets a later $f$ go on top
+    of $g$. Without it, $f$ would have to go \emph{under} $g$, which needs $g^{-1}$ and fails
+    when $\alpha = 0$.
+  \item \emph{Fix}: after a child changes, set the parent's interval for that side to the
+    child's overall interval,
+    \[ [\min(v, \mathit{lo}_L, \mathit{lo}_R),\ \max(v, \mathit{hi}_L, \mathit{hi}_R)]. \]
+    The side tag was pushed on the way down, so it is $(1,0)$ and no arithmetic is needed.
 \end{itemize}
-The answer is the smallest candidate. Returning the largest candidate instead gives
-\op{Maximum}, which the recursion needs anyway when $t$ has a negative $\alpha$.
+
+\op{Update} has three phases.
+\begin{enumerate}
+  \item \emph{Descend.} From the root, while $i..j$ lies inside one side of the current
+    node: if it is that whole side, tag the side and stop; otherwise push that side and
+    move to the child.
+  \item \emph{Split.} Now $i \le q \le j$ at node $q$. Apply $f$ to $v$.
+  \item \emph{Walk.} The left part $i..q-1$ is a suffix of the left subtree. If it is the
+    whole side, tag it. Otherwise push and walk down: at each node $d$ on the way, if
+    $i \le d$ then $d$ and its whole right side are in range (apply $f$ to $v$, tag the right
+    side) and the walk goes left; otherwise it goes right. The walk stops at the first node
+    whose remaining part is a whole side or the node itself. The right part is the mirror
+    image.
+\end{enumerate}
+Finally, fix every visited node from the bottom up.
+
+\op{Minimum}$(i,j)$ makes the same walk but changes nothing. It carries $t$, the composition
+of the side tags passed so far, starting at $(1,0)$. Each node contributes $t(v)$ if its
+position is in range, and $t$ applied to the interval of each side wholly in range. The answer
+is the smallest candidate. Starting with $t = (-1, 0)$ gives $-\op{Maximum}$.
 
 \paragraph{Correctness.}
-Step 1 and the ``whole side'' case each compose $f$ onto the one tag that every affected
-value passes through, and touch nothing else. Push leaves every value unchanged. Fix
-restores the invariant at $u$ from its children, which satisfy it by induction on height.
-Above $u$, the only change is the push that led into $u$, which keeps every value the same.
-Fix then runs at each ancestor as the recursion returns, so the invariant holds everywhere
-when \op{Update} finishes.
-\op{Minimum} applies exactly the tags on the path above each candidate, so each candidate
-is the true minimum of its part of $i..j$, and the parts cover $i..j$.
+Tagging a side composes $f$ onto the one tag every value of that side passes through, and
+updates the stored interval to match. Applying $f$ to $v$ does the same for one position.
+Pushing changes no value and keeps every stored interval correct. Fix restores the parent's
+interval from a child that is already correct, and runs bottom-up, so the invariant holds when
+\op{Update} ends. \op{Minimum} applies exactly the tags above each candidate, and the
+candidates cover $i..j$.
+
+Padding cannot affect an answer. A stored interval that includes a padding position is only
+read when its whole subtree lies inside $i..j$, and $i..j$ never reaches padding.
 
 \section{Running time}
 
 \begin{lemma}
-\op{Update} and \op{Minimum} each visit at most $2H + 1 = 2\log_2(n+1) - 3$ nodes.
+\op{Update} and \op{Minimum} each visit at most $2H + 1$ nodes, where $H = \log_2(N+1) - 2
+< \log_2 n$.
 \end{lemma}
 
 \begin{proof}
-Other than the root, a node is visited only if the range covers part, but not all, of its
-subtree. Say the subtree covers positions $s..e$. If $i..j$ overlaps $s..e$ without
-containing it, then $s < i \le e$ or $s \le j < e$, so $s..e$ contains $i$ or $j$.
-Subtrees at the same depth are disjoint, so at each depth at most one visited subtree
-contains $i$ and at most one contains $j$. That gives at most $2$ visits at each depth
-$1, \dots, H$, plus $1$ for the root.
+Other than the root, a node is visited only if $i..j$ covers part, but not all, of its subtree
+$s..e$. Then $s < i \le e$ or $s \le j < e$, so $s..e$ contains $i$ or $j$. Subtrees at the
+same depth are disjoint, so at each depth at most one visited subtree contains $i$ and at most
+one contains $j$. That gives at most $2$ visits at each depth $1, \dots, H$, plus $1$ for the
+root.
 \end{proof}
 
-Each visit does $O(1)$ work (one composition, one push, one fix, or one comparison), so
-\op{Shift}, \op{Scale} and \op{Minimum} take $O(\log n)$ time. The bound is tight: for
-example, \op{Shift}$(1, n-2, \cdot)$ visits $2H+1$ nodes.
+Each visit does $O(1)$ work, so \op{Shift}, \op{Scale} and \op{Minimum} take $O(\log n)$ time.
+The bound is tight: when $n = N$, \op{Shift}$(1, n-2, \cdot)$ visits $2H+1$ nodes.
 
 \section{Constant-time Init}
 \label{sec:init}
 
-\op{Init} creates only the root, with identity tags $(1,0)$ and interval $[0,0]$, so it
-takes $O(1)$ time. A child is created the first time a push needs it. Its height and index
-come from its parent ($h-1$ and $\mathit{idx} \mp 2^h$), and it starts with identity tags
-and interval $[0,0]$. That is correct because a subtree no update has entered holds only
-zeros relative to its parent's tag. Queries never create nodes: a missing child is treated
-as the interval $[0,0]$. Creating a node is $O(1)$ and happens only on a visited path, so
-the bounds above still hold. Memory used is $O(\min(n,\; m \log n))$ after $m$ updates.
+With flat arrays, \op{Init} fills $9(N+1)/2$ entries: $O(n)$, though this is a single fast
+allocation in practice. For $O(1)$ \op{Init}, store the arrays in hash maps whose missing
+entries read as the initial values ($1$ for $\alpha$'s, $0$ for the rest). An untouched node
+then reads as identity tags over zeros, which is exactly right. The code above runs unchanged;
+\texttt{LHTree(n, lazy=True)} does this. Memory is $O(\min(n,\, m \log n))$ after $m$ updates.
+
+\section{Performance}
+\label{sec:perf}
+
+\texttt{bench/benchmark.py} times $10^5$ random operations (one third each of \op{Shift},
+\op{Scale} and \op{Minimum}, with half the ranges short) against an iterative lazy segment
+tree in the style of the AtCoder Library, specialized and inlined the same way. Both are pure
+Python on CPython~3.13. Times are the median of $7$ interleaved runs, and memory counts the
+arrays only.
+
+\begin{center}
+\begin{tabular}{rlrr}
+\toprule
+$n$ & structure & $\mu$s per op & array memory \\
+\midrule
+$10^3$ & lazy segment tree & 9.6 & 0.05 MB \\
+       & LH tree           & 7.8 & 0.04 MB \\
+$10^5$ & lazy segment tree & 26.3 & 6.0 MB \\
+       & LH tree           & 23.0 & 4.5 MB \\
+$10^6$ & lazy segment tree & 34.5 & 48.0 MB \\
+       & LH tree           & 33.7 & 36.0 MB \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The LH tree is about $10$--$20\%$ faster for small and medium $n$, ties at $n = 10^6$, and
+uses $25\%$ less array memory. The gains are constant factors: it has $n/2$ nodes instead of
+$2n$, two fewer levels, and a fix step with no arithmetic. Lazy \op{Init} costs about $1.4$--$2\times$
+in speed. Asymptotically the two structures are the same. The segment tree remains the simpler
+and more general tool, since it works for any associative summary, not just min and max.
 
 \section{Implementation}
 
-The file \texttt{lh\_tree.py} (Appendix~\ref{app:code}) implements the structure, including
-\op{Maximum}. \texttt{test\_lh\_tree.py} checks it against a plain Python list:
+\texttt{lh\_tree.py} (Appendix~\ref{app:code}) implements the structure, including
+\op{Maximum}. \texttt{test\_lh\_tree.py} checks it, in both storage modes, against a plain
+Python list:
 \begin{itemize}
-  \item random operation sequences for $n = 1, 3, 7, \dots, 127$ with positive,
-    negative and zero $\alpha$ and single-element ranges;
+  \item random operation sequences for many $n$, including $1$, $2^k - 1$ and other sizes,
+    with positive, negative and zero $\alpha$ and single-element ranges;
   \item every range after random updates, for small $n$;
   \item the visit bound of the lemma;
-  \item $O(1)$ \op{Init} on $n = 2^{60}-1$.
+  \item $O(1)$ lazy \op{Init} at $n = 10^{18}$.
 \end{itemize}
 Run it with \texttt{python -m pytest test\_lh\_tree.py}.
 
@@ -229,13 +261,18 @@ Run it with \texttt{python -m pytest test\_lh\_tree.py}.
 \begin{itemize}
   \item \textbf{Code fixes.} The 2024 code gave wrong minimums, crashed for $n=1$ and for
     $\alpha=0$, and built every node in \op{Init}. Tags are now affine maps
-    $x \mapsto \alpha x + \Delta$ that never divide. Stored intervals exclude ancestor tags.
-    Side tags are pushed before a partial descent, and the fix step runs at every visited node.
-  \item \textbf{Math fixes.} The tree height is now $\log_2(n+1)-2$, and $n$ counts values,
-    not nodes. The runtime proof is replaced by the lemma above, and a correctness argument
-    is added. Negative and zero $\alpha$ and the $n=1$ case are now handled explicitly.
-  \item \textbf{Writing.} Ranges are now inclusive in both the text and the code. Typos are
-    fixed and Hegde is spelled correctly throughout.
+    $x \mapsto \alpha x + \Delta$ that never divide. Stored data excludes ancestor tags,
+    side tags are pushed before a partial descent, and every visited node is fixed.
+  \item \textbf{Any $n$.} The sequence is padded to $2^K - 1$, which also removes the special
+    case for $n = 1$.
+  \item \textbf{Speed.} Nodes are flat arrays indexed by position, not pointer objects.
+    Updates and queries are loops, not recursion. Each side stores its interval with its tag
+    applied. Together these make the code about $2\times$ faster than our first rewrite and a
+    little faster than a lazy segment tree.
+  \item \textbf{Math fixes.} Correct tree height, a new runtime proof, and a correctness
+    argument. Negative and zero $\alpha$ are handled explicitly.
+  \item \textbf{Writing.} Ranges are inclusive in both the text and the code. Typos are fixed
+    and Hegde is spelled correctly throughout.
 \end{itemize}
 
 \section*{Acknowledgments}

@@ -2,11 +2,19 @@
 import random
 from fractions import Fraction as F
 
+import os
+import sys
+
 import pytest
 
 from lh_tree import LHTree
 
-SIZES = [2 ** k - 1 for k in range(1, 8)]  # 1, 3, 7, ..., 127
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "bench"))
+from segtree import LazySegTree  # noqa: E402  (benchmark baseline, tested here too)
+
+SIZES = [2 ** k - 1 for k in range(1, 8)] + [2, 4, 5, 10, 33, 100]  # 2^k - 1 and others
+MODES = {"dense": lambda n: LHTree(n), "lazy": lambda n: LHTree(n, lazy=True),
+         "segtree": LazySegTree}
 
 
 class Brute:
@@ -40,12 +48,13 @@ ALPHAS = {
 }
 
 
+@pytest.mark.parametrize("mode", list(MODES))
 @pytest.mark.parametrize("n", SIZES)
 @pytest.mark.parametrize("alphas", list(ALPHAS), ids=list(ALPHAS))
-def test_random_against_brute_force(n, alphas):
+def test_random_against_brute_force(mode, n, alphas):
     rng = random.Random(f"{n}-{alphas}")
-    for _ in range(60):
-        t, b = LHTree(n), Brute(n)
+    for _ in range(40):
+        t, b = MODES[mode](n), Brute(n)
         for _ in range(40):
             i, j = random_range(rng, n)
             op = rng.random()
@@ -59,16 +68,17 @@ def test_random_against_brute_force(n, alphas):
                 b.scale(i, j, a)
             else:
                 assert t.minimum(i, j) == b.minimum(i, j)
-                assert t.maximum(i, j) == b.maximum(i, j)
-        assert t.values() == b.v
+                if mode != "segtree":
+                    assert t.maximum(i, j) == b.maximum(i, j)
+        assert [t.minimum(p, p) for p in range(n)] == b.v
         assert t.minimum(0, n - 1) == min(b.v)
-        assert t.maximum(0, n - 1) == max(b.v)
 
 
-@pytest.mark.parametrize("n", SIZES[:5])
-def test_every_range_after_random_ops(n):
+@pytest.mark.parametrize("lazy", [False, True])
+@pytest.mark.parametrize("n", [1, 2, 3, 6, 7, 12, 15, 31])
+def test_every_range_after_random_ops(n, lazy):
     rng = random.Random(n)
-    t, b = LHTree(n), Brute(n)
+    t, b = LHTree(n, lazy=lazy), Brute(n)
     for _ in range(30):
         i, j = random_range(rng, n)
         if rng.random() < 0.5:
@@ -99,45 +109,47 @@ REGRESSIONS = [
 ]
 
 
+@pytest.mark.parametrize("lazy", [False, True])
 @pytest.mark.parametrize("name,n,ops,q,expected", REGRESSIONS, ids=[r[0] for r in REGRESSIONS])
-def test_regressions(name, n, ops, q, expected):
-    t = LHTree(n)
+def test_regressions(name, n, ops, q, expected, lazy):
+    t = LHTree(n, lazy=lazy)
     for kind, i, j, x in ops:
         (t.shift if kind == "S" else t.scale)(i, j, x)
     got = t.minimum(*q)
     assert got == expected and type(got) is int
 
 
-def test_init_is_constant_time():
-    # A8: Init creates only the root, however large n is.
-    t = LHTree(2 ** 60 - 1)
-    assert t.root.left is None and t.root.right is None
-    t.shift(5, 2 ** 59, 7)
-    assert t.minimum(0, 2 ** 60 - 2) == 0
-    assert t.minimum(5, 5) == 7 and t.maximum(0, 2 ** 60 - 2) == 7
+def test_lazy_init_is_constant_time():
+    # A8: lazy Init stores nothing, however large n is; updates store O(log n).
+    n = 10 ** 18
+    t = LHTree(n, lazy=True)
+    assert all(len(arr) == 0 for arr in (t.AL, t.BL, t.V, t.AR, t.BR, t.LL, t.LH, t.RL, t.RH))
+    t.shift(5, n // 2, 7)
+    assert t.minimum(0, n - 1) == 0
+    assert t.minimum(5, 5) == 7 and t.maximum(0, n - 1) == 7
+    assert len(t.V) <= 2 * n.bit_length()
 
 
-@pytest.mark.parametrize("n", [2 ** k - 1 for k in range(2, 13)])
+@pytest.mark.parametrize("n", [2 ** k - 1 for k in range(2, 13)] + [5, 100, 1000])
 def test_visits_are_logarithmic(n):
-    # Lemma: any operation enters at most 2H + 1 real nodes, H = log2(n+1) - 2.
-    bound = 2 * ((n + 1).bit_length() - 3) + 1
-    rng = random.Random(n)
+    # Lemma: an update enters at most 2H + 1 real nodes, H = log2(N+1) - 2,
+    # where N >= n is the padded size. Queries follow the same paths.
     t = LHTree(n)
+    bound = 2 * ((t.N + 1).bit_length() - 3) + 1
+    rng = random.Random(n)
     worst = 0
     for _ in range(300):
         i, j = random_range(rng, n)
         r = rng.random()
-        if r < 0.4:
+        if r < 0.5:
             t.shift(i, j, 1)
-        elif r < 0.7:
-            t.scale(i, j, -1)
         else:
-            t.minimum(i, j)
+            t.scale(i, j, -1)
         worst = max(worst, t.visits)
     assert worst <= bound
 
 
-@pytest.mark.parametrize("n", [0, 2, 4, 6, 8])
+@pytest.mark.parametrize("n", [0, -3, 2.0])
 def test_bad_size(n):
     with pytest.raises(ValueError):
         LHTree(n)

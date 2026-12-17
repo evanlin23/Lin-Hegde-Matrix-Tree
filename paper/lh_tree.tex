@@ -1,0 +1,251 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{lemma}{Lemma}
+\newtheorem{invariant}{Invariant}
+\setlist{nosep,leftmargin=*}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\lstset{basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces=true,
+        frame=single,breaklines=true,showstringspaces=false}
+
+\newcommand{\op}[1]{\textnormal{\textsc{#1}}}
+
+\title{The Lin-Hegde Matrix Tree}
+\author{Evan Lin \and Roshan Hegde\\[0.3em]
+  \small University of Illinois Urbana-Champaign}
+\date{\small Written for Homework 7 of the CS~225 Honors Supplement, Spring 2024.\\
+  Revised December 2026.}
+
+\begin{document}
+\maketitle
+
+\section{Problem}
+
+Store a sequence of $n = 2^k - 1$ numbers, all initially $0$, and support:
+\begin{enumerate}
+  \item \op{Init}$(n)$: create the all-zero sequence.
+  \item \op{Shift}$(i, j, \Delta)$: add $\Delta$ to every value in positions $i..j$.
+  \item \op{Scale}$(i, j, \alpha)$: multiply every value in positions $i..j$ by $\alpha$.
+  \item \op{Minimum}$(i, j)$: return the smallest value in positions $i..j$.
+\end{enumerate}
+Positions are numbered from $0$ and ranges are inclusive. $\alpha$ may be any number,
+including negative numbers and $0$. The homework asked for this in four steps:
+(a)~\op{Minimum} on static data in $O(\log n)$;
+(b)~adding \op{Shift};
+(c)~adding \op{Scale};
+(d)~all three in $O(\log n)$ with \op{Init} in $O(1)$.
+The structure below does all four at once. Removing the parts a step does not need
+gives the answer to that step.
+
+\section{Structure}
+
+\paragraph{Tags.}
+A \emph{tag} is a pair $(\alpha, \Delta)$ standing for the map $x \mapsto \alpha x + \Delta$.
+\op{Shift} by $\Delta$ is the tag $(1,\Delta)$ and \op{Scale} by $\alpha$ is $(\alpha, 0)$.
+Applying tag $f$ after tag $g$ gives one tag:
+\[
+  (\alpha_f, \Delta_f) \circ (\alpha_g, \Delta_g) = (\alpha_f \alpha_g,\; \alpha_f \Delta_g + \Delta_f).
+\]
+This uses only multiplication and addition, so it works for every $\alpha$, including $0$,
+and stays exact for integer and rational inputs.
+
+A tag is monotone, so it maps an interval to an interval:
+\[
+  f([lo, hi]) =
+  \begin{cases}
+    [\alpha lo + \Delta,\; \alpha hi + \Delta] & \alpha \ge 0,\\
+    [\alpha hi + \Delta,\; \alpha lo + \Delta] & \alpha < 0.
+  \end{cases}
+\]
+A negative $\alpha$ swaps the ends. This is the only reason we store the maximum
+as well as the minimum. If $\alpha = 0$ both ends become $\Delta$.
+
+\paragraph{Nodes.}
+For $n \ge 3$ we use a perfect binary tree of height $H = \log_2(n+1) - 2$ with
+$(n-1)/2$ nodes. Each node stores
+\[
+  \texttt{Data} =
+  \begin{bmatrix}
+    \Delta_L & \Delta & \Delta_R \\
+    \alpha_L & \alpha & \alpha_R \\
+    [\mathit{min}, \mathit{max}] & h & \mathit{idx}
+  \end{bmatrix}
+\]
+(the ``matrix'' in the name), plus pointers to its two children. The columns are three tags:
+$(\alpha_L,\Delta_L)$ applies to the whole left subtree, $(\alpha,\Delta)$ to the node's own
+position $\mathit{idx}$, and $(\alpha_R,\Delta_R)$ to the whole right subtree.
+$h$ is the node's height.
+
+\paragraph{Positions.}
+The root has $h = H$ and $\mathit{idx} = (n-1)/2$. A node with height $h$ and index
+$\mathit{idx}$ has children with height $h-1$ and indices $\mathit{idx} \mp 2^h$. Each of
+its subtrees covers $w = 2^{h+1}-1$ positions: $\mathit{idx}-w..\mathit{idx}-1$ on the left
+and $\mathit{idx}+1..\mathit{idx}+w$ on the right. A node with $h = 0$ has no real children.
+Its left and right ``pseudo-children'' are the single positions $\mathit{idx} \pm 1$, and
+their values are held only in the node's left and right tags. An in-order walk that includes
+the pseudo-children visits positions $0, 1, \dots, n-1$ in order. Figure~\ref{fig:n7} shows
+$n = 7$.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  real/.style={draw, circle, minimum size=8mm},
+  pseudo/.style={draw, dashed, circle, minimum size=8mm},
+  level distance=12mm,
+  level 1/.style={sibling distance=40mm},
+  level 2/.style={sibling distance=18mm}]
+\node[real] {3}
+  child {node[real] {1}
+    child {node[pseudo] {0}}
+    child {node[pseudo] {2}}}
+  child {node[real] {5}
+    child {node[pseudo] {4}}
+    child {node[pseudo] {6}}};
+\end{tikzpicture}
+\caption{$n = 7$, $H = 1$. Solid nodes are stored (three of them). Dashed pseudo-children
+are not stored: their values live in the tags of their parent.}
+\label{fig:n7}
+\end{figure}
+
+\paragraph{The case $n = 1$.}
+The tree would have height $-1$, so instead we store the single value $v$.
+\op{Shift} sets $v \gets v + \Delta$, \op{Scale} sets $v \gets \alpha v$, and
+\op{Minimum} returns $v$. Each takes $O(1)$.
+
+\paragraph{Invariant.}
+The value at a position is $0$ with every tag on the path to it applied, nearest tag first:
+the node's own tag for a real node, then the side tags of its ancestors.
+For each node $u$:
+
+\begin{invariant}
+$[\mathit{min}, \mathit{max}]$ of $u$ is the smallest and largest value in $u$'s subtree,
+counting $u$'s own tags and those below it, but \emph{not} the tags of $u$'s ancestors.
+\end{invariant}
+
+Ancestors' tags are applied on the fly during queries. Leaving them out of the stored
+interval is what lets a tag on a whole subtree cost $O(1)$: nothing below it has to change.
+
+\section{Operations}
+
+\op{Shift} and \op{Scale} are the same operation, \op{Update}$(u, i, j, f)$, with
+$f = (1, \Delta)$ or $f = (\alpha, 0)$. It is called on the root with $i..j$ already
+inside $u$'s subtree.
+\begin{enumerate}
+  \item If $i \le \mathit{idx} \le j$, set $u$'s own tag to $f \circ (\alpha, \Delta)$.
+  \item For each side, intersect $i..j$ with that side's range.
+  \begin{itemize}
+    \item Empty: do nothing.
+    \item The whole side: set that side tag to $f \circ (\text{side tag})$. Do not descend.
+    \item Part of the side (only possible when $h > 0$): \emph{push} the side tag into the
+      child, then call \op{Update} on the child with the intersected range.
+  \end{itemize}
+  \item \emph{Fix}: recompute $u$'s $[\mathit{min},\mathit{max}]$ as the smallest interval
+    containing $\Delta$ (the own tag applied to $0$), the left tag applied to the left
+    child's interval, and the right tag applied to the right child's interval. For a
+    pseudo-child or a child not yet created (Section~\ref{sec:init}), the child's
+    interval is $[0,0]$.
+\end{enumerate}
+
+\emph{Push} moves a side tag $g$ down one level: compose $g$ on top of all three of the
+child's tags, map the child's $[\mathit{min},\mathit{max}]$ through $g$, and reset $g$ to
+$(1,0)$. Values do not change, because every value in the child's subtree passes through
+exactly one of the child's tags. Without the push, the new tag $f$ would have to go
+\emph{under} $g$, which needs $g^{-1}$ and fails when $\alpha = 0$.
+
+\op{Minimum}$(i,j)$ walks down the same way without changing anything. It carries $t$, the
+composition of the ancestor tags passed so far, starting from $(1,0)$. At node $u$:
+\begin{itemize}
+  \item If $i \le \mathit{idx} \le j$, the candidate is $(t \circ (\alpha,\Delta))$ applied to $0$.
+  \item For a side covered completely, or a child not yet created, the candidate is
+    $t \circ (\text{side tag})$ applied to the child's interval.
+  \item For a side covered partly, recurse into the child with $t \circ (\text{side tag})$.
+\end{itemize}
+The answer is the smallest candidate. Returning the largest candidate instead gives
+\op{Maximum}, which the recursion needs anyway when $t$ has a negative $\alpha$.
+
+\paragraph{Correctness.}
+Step 1 and the ``whole side'' case each compose $f$ onto the one tag that every affected
+value passes through, and touch nothing else. Push leaves every value unchanged. Fix
+restores the invariant at $u$ from its children, which satisfy it by induction on height.
+Above $u$, the only change is the push that led into $u$, which keeps every value the same.
+Fix then runs at each ancestor as the recursion returns, so the invariant holds everywhere
+when \op{Update} finishes.
+\op{Minimum} applies exactly the tags on the path above each candidate, so each candidate
+is the true minimum of its part of $i..j$, and the parts cover $i..j$.
+
+\section{Running time}
+
+\begin{lemma}
+\op{Update} and \op{Minimum} each visit at most $2H + 1 = 2\log_2(n+1) - 3$ nodes.
+\end{lemma}
+
+\begin{proof}
+Other than the root, a node is visited only if the range covers part, but not all, of its
+subtree. Say the subtree covers positions $s..e$. If $i..j$ overlaps $s..e$ without
+containing it, then $s < i \le e$ or $s \le j < e$, so $s..e$ contains $i$ or $j$.
+Subtrees at the same depth are disjoint, so at each depth at most one visited subtree
+contains $i$ and at most one contains $j$. That gives at most $2$ visits at each depth
+$1, \dots, H$, plus $1$ for the root.
+\end{proof}
+
+Each visit does $O(1)$ work (one composition, one push, one fix, or one comparison), so
+\op{Shift}, \op{Scale} and \op{Minimum} take $O(\log n)$ time. The bound is tight: for
+example, \op{Shift}$(1, n-2, \cdot)$ visits $2H+1$ nodes.
+
+\section{Constant-time Init}
+\label{sec:init}
+
+\op{Init} creates only the root, with identity tags $(1,0)$ and interval $[0,0]$, so it
+takes $O(1)$ time. A child is created the first time a push needs it. Its height and index
+come from its parent ($h-1$ and $\mathit{idx} \mp 2^h$), and it starts with identity tags
+and interval $[0,0]$. That is correct because a subtree no update has entered holds only
+zeros relative to its parent's tag. Queries never create nodes: a missing child is treated
+as the interval $[0,0]$. Creating a node is $O(1)$ and happens only on a visited path, so
+the bounds above still hold. Memory used is $O(\min(n,\; m \log n))$ after $m$ updates.
+
+\section{Implementation}
+
+The file \texttt{lh\_tree.py} (Appendix~\ref{app:code}) implements the structure, including
+\op{Maximum}. \texttt{test\_lh\_tree.py} checks it against a plain Python list:
+\begin{itemize}
+  \item random operation sequences for $n = 1, 3, 7, \dots, 127$ with positive,
+    negative and zero $\alpha$ and single-element ranges;
+  \item every range after random updates, for small $n$;
+  \item the visit bound of the lemma;
+  \item $O(1)$ \op{Init} on $n = 2^{60}-1$.
+\end{itemize}
+Run it with \texttt{python -m pytest test\_lh\_tree.py}.
+
+\section{Changes from the 2024 version}
+
+\begin{itemize}
+  \item \textbf{Code fixes.} The 2024 code gave wrong minimums, crashed for $n=1$ and for
+    $\alpha=0$, and built every node in \op{Init}. Tags are now affine maps
+    $x \mapsto \alpha x + \Delta$ that never divide. Stored intervals exclude ancestor tags.
+    Side tags are pushed before a partial descent, and the fix step runs at every visited node.
+  \item \textbf{Math fixes.} The tree height is now $\log_2(n+1)-2$, and $n$ counts values,
+    not nodes. The runtime proof is replaced by the lemma above, and a correctness argument
+    is added. Negative and zero $\alpha$ and the $n=1$ case are now handled explicitly.
+  \item \textbf{Writing.} Ranges are now inclusive in both the text and the code. Typos are
+    fixed and Hegde is spelled correctly throughout.
+\end{itemize}
+
+\section*{Acknowledgments}
+Thanks to Ben Fauman for sanity checks during CS~225 lab, and to Naveed for discussing
+an earlier idea.
+
+\clearpage
+\appendix
+\section{Code}
+\label{app:code}
+\lstinputlisting[language=Python]{../lh_tree.py}
+
+\end{document}

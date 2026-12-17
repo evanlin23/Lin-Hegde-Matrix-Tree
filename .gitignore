@@ -1,0 +1,9 @@
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz
+paper/lh_tree.pdf
+__pycache__/
+.pytest_cache/

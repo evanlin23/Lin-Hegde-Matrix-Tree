@@ -32,34 +32,45 @@ t.minimum(0, 9)         # -10
 
 Everything runs on macOS (Intel or Apple silicon). On a Mac, `g++` is Apple clang; everything here also builds cleanly with clang.
 
-```sh
-# 1. Tools (once)
-xcode-select --install             # clang, git
-python3 -m pip install pytest      # for the tests
-brew install pypy3.10              # optional, for the PyPy run
+Commands are grouped below without inline comments, so they paste cleanly into zsh, the macOS default shell. zsh doesn't treat `#` as a comment at the prompt unless you run `setopt interactivecomments`.
 
-# 2. Code
+Tools, once. `xcode-select` installs clang and git; PyPy is optional:
+
+```sh
+xcode-select --install
+python3 -m pip install pytest
+brew install pypy3.10
+```
+
+Get the code. The checkout is needed until the PR is merged:
+
+```sh
 git clone https://github.com/evanlin23/Lin-Hegde-Matrix-Tree.git
 cd Lin-Hegde-Matrix-Tree
-git checkout fix/lh-tree-writeup   # until the PR is merged
+git checkout fix/lh-tree-writeup
+```
 
-# 3. Correctness
+Correctness, then the C++ benchmark. It checks correctness first, then times sizes from in-cache to far beyond. `MIX` can be `short`, `long`, `queries` or `updates`, and `VARIANTS=all` adds the experiments that lost:
+
+```sh
 python3 -m pytest test_lh_tree.py
-
-# 4. C++ benchmark: correctness check, then sizes from in-cache to far beyond
 g++ -O2 -std=c++17 -o bench/bench bench/bench.cpp
 REPS=11 bench/bench 1000 4000 16000 64000 256000 1000000 4000000 16000000
-MIX=short bench/bench 1000 100000 1000000      # also: long, queries, updates
-VARIANTS=all bench/bench 1000 1000000          # include the experiments that lost
+MIX=short bench/bench 1000 100000 1000000
+VARIANTS=all bench/bench 1000 1000000
+```
 
-# 5. Library Checker's official tests (fetches the generators and ACL, verifies, times)
+Library Checker's official tests (fetches the generators and ACL, verifies, times), then Python:
+
+```sh
 bench/library_checker/run.sh
-
-# 6. Python
 python3 bench/benchmark.py
 pypy3 bench/benchmark.py
+```
 
-# 7. Peak memory of one structure (macOS reports bytes)
+Peak memory of one structure (macOS reports bytes):
+
+```sh
 ONLY=lhe /usr/bin/time -l bench/bench 10000000 2>&1 | grep "maximum resident"
 ONLY=seg /usr/bin/time -l bench/bench 10000000 2>&1 | grep "maximum resident"
 ```

@@ -7,3 +7,4 @@ paper/*.synctex.gz
 paper/lh_tree.pdf
 __pycache__/
 .pytest_cache/
+bench/bench

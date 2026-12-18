@@ -66,12 +66,22 @@ class LHTree:
         self.n = n
         N = (1 << max(2, n.bit_length())) - 1   # smallest 2^K - 1 >= n, at least 3
         self.N = N
-        self.root = (N + 1) >> 1
+        self.root = c = L = (N + 1) >> 1
+        # Only nodes whose subtree reaches a real position (q <= n) are ever
+        # touched, and the largest of them lies on the path from the root to n.
+        # Allocating only up to it keeps memory at most 3/4 of a standard
+        # lazy segment tree's for every n (see the paper, Section 6).
+        top = c
+        while L > 2:
+            L >>= 1
+            c = c + L if c < n else c - L
+            if c > top:
+                top = c
+        self.slots = S = (top >> 1) + 1
         self.visits = 0  # real nodes entered by the last update
         if lazy:
             ones, zeros = _Ones, _Zeros
         else:
-            S = (N + 1) >> 1
             ones = lambda: [1] * S
             zeros = lambda: [0] * S
         self.AL, self.BL, self.AR, self.BR = ones(), zeros(), ones(), zeros()

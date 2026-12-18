@@ -7,7 +7,6 @@ import random
 import statistics
 import sys
 import time
-import tracemalloc
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -33,13 +32,16 @@ def workload(n, seed=0):
     return ops
 
 
+def entries(t):
+    """Array entries the structure allocated (8 bytes each as C doubles)."""
+    return sum(len(v) for v in vars(t).values() if isinstance(v, (list, dict)))
+
+
 def run(make, n, ops):
-    tracemalloc.start()
     t0 = time.perf_counter()
     t = make(n)
     t1 = time.perf_counter()
-    mem = tracemalloc.get_traced_memory()[1]
-    tracemalloc.stop()
+    mem = entries(t)
     shift, scale, minimum = t.shift, t.scale, t.minimum
     out = []
     t2 = time.perf_counter()
@@ -51,7 +53,7 @@ def run(make, n, ops):
         else:
             out.append(minimum(i, j))
     t3 = time.perf_counter()
-    return t1 - t0, t3 - t2, mem, out
+    return t1 - t0, t3 - t2, (mem, entries(t)), out
 
 
 STRUCTS = {
@@ -65,8 +67,8 @@ REPS = 7
 if __name__ == "__main__":
     sizes = [int(a) for a in sys.argv[1:]] or [1_000, 100_000, 1_000_000]
     print(f"{M:,} random operations (1/3 Shift, 1/3 Scale, 1/3 Minimum), "
-          f"CPython {sys.version.split()[0]}; median of {REPS} interleaved runs")
-    print(f"{'n':>10}  {'structure':22} {'us/op':>7} {'init':>9} {'array memory':>13}")
+          f"{sys.implementation.name} {sys.version.split()[0]}; median of {REPS} interleaved runs")
+    print(f"{'n':>10}  {'structure':22} {'us/op':>7} {'init':>9} {'entries':>11} {'(MB at 8 B)':>11}")
     for n in sizes:
         ops = workload(n)
         times = {name: [] for name in STRUCTS}
@@ -81,5 +83,6 @@ if __name__ == "__main__":
                 assert all(abs(a - b) <= 1e-6 * max(1, abs(b)) for a, b in zip(out, ref)), name
         for name in STRUCTS:
             t = statistics.median(times[name])
-            init, mem = info[name]
-            print(f"{n:>10,}  {name:22} {t/M*1e6:7.2f} {init*1e3:7.1f}ms {mem/2**20:10.1f} MB")
+            init, (mem0, mem1) = info[name]
+            mem = max(mem0, mem1)  # lazy mode grows as it is used: report the end state
+            print(f"{n:>10,}  {name:22} {t/M*1e6:7.2f} {init*1e3:7.1f}ms {mem:11,} {mem*8/2**20:9.1f}")

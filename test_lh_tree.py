@@ -68,8 +68,7 @@ def test_random_against_brute_force(mode, n, alphas):
                 b.scale(i, j, a)
             else:
                 assert t.minimum(i, j) == b.minimum(i, j)
-                if mode != "segtree":
-                    assert t.maximum(i, j) == b.maximum(i, j)
+                assert t.maximum(i, j) == b.maximum(i, j)
         assert [t.minimum(p, p) for p in range(n)] == b.v
         assert t.minimum(0, n - 1) == min(b.v)
 
@@ -159,3 +158,21 @@ def test_bad_size(n):
 def test_bad_range(i, j):
     with pytest.raises(IndexError):
         LHTree(7).minimum(i, j)
+
+
+def _entries(t):
+    return sum(len(v) for v in vars(t).values() if isinstance(v, (list, dict)))
+
+
+def test_memory_at_most_three_quarters_of_segment_tree():
+    # Theorem (paper, Section 6): with s the smallest power of two >= n, the
+    # standard lazy segment tree stores 6s numbers and the LH tree at most
+    # 9(s/2 + 1). Check it for every n up to 5000 and around large powers of 2.
+    sizes = list(range(1, 5001)) + [2 ** k + d for k in range(13, 21) for d in (-1, 0, 1)]
+    for n in sizes:
+        lh, seg = _entries(LHTree(n)), _entries(LazySegTree(n))
+        s = 1 << max(1, (n - 1).bit_length())
+        assert seg == 6 * s
+        assert lh <= 9 * (s // 2 + 1), n
+        if n >= 8:
+            assert lh <= 0.75 * seg + 9, n

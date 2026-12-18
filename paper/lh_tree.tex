@@ -215,32 +215,78 @@ then reads as identity tags over zeros, which is exactly right. The code above r
 \section{Performance}
 \label{sec:perf}
 
-\texttt{bench/benchmark.py} times $10^5$ random operations (one third each of \op{Shift},
-\op{Scale} and \op{Minimum}, with half the ranges short) against an iterative lazy segment
-tree in the style of the AtCoder Library, specialized and inlined the same way. Both are pure
-Python on CPython~3.13. Times are the median of $7$ interleaved runs, and memory counts the
-arrays only.
+\paragraph{Setup.}
+We compare against the lazy segment tree of the AtCoder Library, the standard
+implementation: $2s$ nodes holding a min and a max, $s$ tags, where $s$ is the smallest power
+of two $\ge n$. To make the comparison fair, both structures get the same optimizations:
+flat arrays, loops instead of recursion, and inlined pushes. The segment tree also gets the
+LH tree's read-only query, which carries the tag down instead of pushing it. For each $n$ we
+report the segment tree's best of three query styles. We also test a \emph{folded} segment
+tree, which stores its leaves in pairs with no tags, the same trick the LH tree uses at its
+bottom level. All versions are checked against brute force and against each other.
+
+The workload is random operations, one third each of \op{Shift}, \op{Scale} and
+\op{Minimum}, with half the ranges short. Times are the median of $7$ interleaved runs on one
+machine. The code is in \texttt{bench/}.
 
 \begin{center}
-\begin{tabular}{rlrr}
+\begin{tabular}{rrrrrr}
 \toprule
-$n$ & structure & $\mu$s per op & array memory \\
+& \multicolumn{2}{c}{C++ (ns/op)} & \multicolumn{1}{c}{CPython} & \multicolumn{1}{c}{PyPy}
+  & memory \\
+$n$ & segment tree & LH tree & LH/seg & LH/seg & LH/seg \\
 \midrule
-$10^3$ & lazy segment tree & 9.6 & 0.05 MB \\
-       & LH tree           & 7.8 & 0.04 MB \\
-$10^5$ & lazy segment tree & 26.3 & 6.0 MB \\
-       & LH tree           & 23.0 & 4.5 MB \\
-$10^6$ & lazy segment tree & 34.5 & 48.0 MB \\
-       & LH tree           & 33.7 & 36.0 MB \\
+$10^3$    & 153 & 134 & 0.82 & 1.60 & 0.74 \\
+$10^5$    & 290 & 279 & 0.87 & 1.26 & 0.66 \\
+$10^6$    & 488 & 518 & 1.01 & 1.10 & 0.73 \\
+$2^{20}$  & 502 & 528 &      &      & 0.75 \\
+$10^7$    & 799 & 887 &      &      & 0.56 \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-The LH tree is about $10$--$20\%$ faster for small and medium $n$, ties at $n = 10^6$, and
-uses $25\%$ less array memory. The gains are constant factors: it has $n/2$ nodes instead of
-$2n$, two fewer levels, and a fix step with no arithmetic. Lazy \op{Init} costs about $1.4$--$2\times$
-in speed. Asymptotically the two structures are the same. The segment tree remains the simpler
-and more general tool, since it works for any associative summary, not just min and max.
+\paragraph{Speed.}
+On this mixed workload the two structures are within about $15\%$ of each other, and which
+one wins depends on $n$ and on the runtime. The LH tree is ahead for small $n$, and on
+CPython up to $n = 10^5$. The segment tree is ahead for $n \ge 10^6$ in C++ and everywhere on
+PyPy. Other mixes in C++ show the same pattern, plus one clear case each way. With only short
+ranges (under $64$), the LH tree is $13$--$29\%$ faster at every size tested. With only long
+ranges, or mostly updates, the segment tree is about $13\%$ faster at $n = 10^6$.
+\texttt{clang++} and \texttt{g++ -O3 -march=native} give ratios between $0.93$ and $1.04$.
+Before the segment tree had the read-only query, the LH tree looked up to $35\%$ faster on
+query-heavy work. That gap came from the query style, not from the layout.
+
+\paragraph{Memory.}
+Against the standard segment tree, the saving is guaranteed.
+
+\begin{lemma}
+Let $s$ be the smallest power of two $\ge n$. The standard lazy segment tree stores $6s$
+numbers. The LH tree stores at most $9(s/2 + 1)$, which is at most
+$\tfrac34 \cdot 6s + 9$.
+\end{lemma}
+
+\begin{proof}
+The LH tree touches only nodes whose subtree contains a real position, and stores $9$
+numbers for each record $0, \dots, \lfloor t/2 \rfloor$, where $t$ is the largest such
+node. If $n = 2^k$, the root is $q = n$ and everything right of it is padding, so $t = n = s$.
+Otherwise $2^{K-1} < n < 2^K = s$ and $t \le N = s - 1$. Either way $t \le s$, so there are
+at most $s/2 + 1$ records.
+\end{proof}
+
+The measured ratio is between $0.56$ and $0.75$ for every $n$ from $1024$ to $40000$, and the
+test suite checks the lemma for every $n \le 5000$. The saving is not unique to the LH tree,
+though. The folded segment tree uses exactly half the memory of the standard one, less than
+the LH tree, and runs $5$--$30\%$ slower than the best segment tree. Both savings come from
+storing the bottom values without tags. A structure that does that more aggressively uses
+less memory, whichever layout it has.
+
+\paragraph{Summary.}
+The LH tree is a competitive lazy segment tree. It matches the standard implementation on
+speed to within about $15\%$ on mixed work, is faster on short ranges, and provably uses at
+most $3/4$ of its memory. It is not better
+than segment trees in general: a segment tree with the same bottom-level trick uses less
+memory, and the segment tree is simpler and works for any associative summary, not just min
+and max. Lazy \op{Init} costs about $1.4$--$2\times$ in speed.
 
 \section{Implementation}
 
@@ -251,7 +297,8 @@ Python list:
   \item random operation sequences for many $n$, including $1$, $2^k - 1$ and other sizes,
     with positive, negative and zero $\alpha$ and single-element ranges;
   \item every range after random updates, for small $n$;
-  \item the visit bound of the lemma;
+  \item the visit bound of the lemma, and the memory bound of Section~\ref{sec:perf} for
+    every $n \le 5000$;
   \item $O(1)$ lazy \op{Init} at $n = 10^{18}$.
 \end{itemize}
 Run it with \texttt{python -m pytest test\_lh\_tree.py}.
@@ -267,8 +314,8 @@ Run it with \texttt{python -m pytest test\_lh\_tree.py}.
     case for $n = 1$.
   \item \textbf{Speed.} Nodes are flat arrays indexed by position, not pointer objects.
     Updates and queries are loops, not recursion. Each side stores its interval with its tag
-    applied. Together these make the code about $2\times$ faster than our first rewrite and a
-    little faster than a lazy segment tree.
+    applied. Together these make the code about $2\times$ faster than our first rewrite and
+    about as fast as a lazy segment tree (Section~\ref{sec:perf}).
   \item \textbf{Math fixes.} Correct tree height, a new runtime proof, and a correctness
     argument. Negative and zero $\alpha$ are handled explicitly.
   \item \textbf{Writing.} Ranges are inclusive in both the text and the code. Typos are fixed

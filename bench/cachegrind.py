@@ -21,7 +21,7 @@ print(f"cachegrind, {OPS} mixed ops, simulated 32 KB L1D and 32 MB LL; per opera
 print(f"{'n':>9} {'structure':10} {'instr':>8} {'L1D miss':>9} {'LL miss':>8} {'br mispred':>11}")
 for n in map(int, sys.argv[2:]):
     base = run("none", n)
-    for s in ["seg", "fold", "lh"]:
+    for s in ["seg", "fold", "lh", "lhe"]:
         x = run(s, n)
         d = {k: (x[k] - base[k]) / OPS for k in x}
         print(f"{n:>9} {s:10} {d['Ir']:8.0f} {d['D1']:9.2f} {d['LL']:8.2f} {d['Bm']:11.2f}", flush=True)

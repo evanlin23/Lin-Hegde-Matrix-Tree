@@ -246,28 +246,32 @@ $10^7$    & 799 & 887 &      &      & 0.56 \\
 \end{center}
 
 \paragraph{Speed.}
-On this mixed workload the two structures are within about $15\%$ of each other. Which one
-wins depends mainly on whether the tree fits in cache. Pinned to one core, with $95\%$
-confidence intervals, the LH tree is $4$--$12\%$ faster up to $n = 256{,}000$ (about the L2
-size here) and $4$--$10\%$ slower from $n = 10^6$ on. With only short ranges it is faster at
-every size tested ($13$--$29\%$). On CPython it is faster for small $n$, and on PyPy it is
-slower. Before the segment tree had the read-only query, the LH tree looked up to $35\%$
-faster on query-heavy work. That gap came from the query style, not from the layout.
+Where the node records sit in memory turns out to matter most. Storing them by in-order
+position, as \texttt{lh\_tree.py} does, spreads the top levels across the whole array, so
+every walk touches many distant cache lines. Storing them breadth-first instead (heap order,
+level by level, dropping unreachable nodes) keeps the top levels together. The algorithm is
+unchanged; only the array index of each record differs.
 
-The instruction and cache counts explain the crossover. The LH tree runs $23$--$29\%$ fewer
-instructions at every size and has fewer last-level cache misses. But at large $n$ it
-mispredicts more branches ($38$ versus $31$ per operation at $n = 4 \times 10^6$), likely
-because of the three-way, data-dependent choice at each level of its walks. These counts
-come from cachegrind, because this VM exposes no hardware counters.
+Pinned to one core, with $95\%$ confidence intervals, the C++ LH tree with breadth-first
+layout takes $0.89$--$0.97\times$ the segment tree's time up to $n = 256{,}000$, about the L2
+size here. From $n = 10^6$ to $1.6 \times 10^7$ it takes $0.99$--$1.01\times$, a tie. With
+in-order layout it was $1.06$--$1.10\times$ there. With only short ranges the LH tree is faster
+at every size tested. On CPython it is faster for small $n$, and on PyPy it is slower.
+
+Cachegrind counts (this VM exposes no hardware counters) show why. The LH tree runs
+$19$--$29\%$ fewer instructions at every size. The breadth-first layout cuts L1 data-cache misses
+by about $30\%$ against the in-order layout, to below the segment tree's. We also tried
+branch-free walks, which made the tree $11$--$33\%$ slower: branches let the CPU guess the next
+node and start loading it early.
 
 \paragraph{A standard problem.}
 On Library Checker's \emph{Range Affine Range Sum}, using its official test generators, we
 ran a sum version of the LH tree, the AtCoder Library's \texttt{lazy\_segtree}, and a
-hand-specialized segment tree with the same tricks. All three match the official reference
-on all $19$ tests. The LH tree takes $0.56$--$0.61\times$ the AtCoder Library's time, but so
-does the specialized segment tree. Against that one, the LH tree is $0$--$9\%$ slower, and
-it stores the least data ($0.57\times$ the library's, $0.85\times$ the specialized tree's).
-\texttt{bench/RESULTS.md} has every table, the methodology and the limitations.
+hand-specialized segment tree with the same tricks. All match the official reference on all
+$19$ tests. The specialized segment tree and the LH tree are both about $1.85\times$ faster than
+the generic library. Between the two, the breadth-first LH tree takes $0.99$--$1.02\times$ the
+segment tree's time, a tie, and stores $0.83\times$ as much data. \texttt{bench/RESULTS.md} has
+every table, the methodology, the things that did not help, and the limitations.
 
 \paragraph{Memory.}
 Against the standard segment tree, the saving is guaranteed.
@@ -294,12 +298,12 @@ storing the bottom values without tags. A structure that does that more aggressi
 less memory, whichever layout it has.
 
 \paragraph{Summary.}
-The LH tree is a competitive lazy segment tree. It matches an equally optimized segment tree
-on speed to within about $15\%$: faster while it fits in cache or when ranges are short,
-slower beyond that. It provably uses at most $3/4$ of the standard segment tree's memory. It is not better
-than segment trees in general: a segment tree with the same bottom-level trick uses less
-memory, and the segment tree is simpler and works for any associative summary, not just min
-and max. Lazy \op{Init} costs about $1.4$--$2\times$ in speed.
+The LH tree is a competitive lazy segment tree. With breadth-first record layout it is
+$3$--$11\%$ faster than an equally optimized segment tree while it fits in cache, and ties beyond
+that. It provably uses at most $3/4$ of the standard segment tree's memory. It is not better
+than segment trees in general. A segment tree with the same bottom-level trick uses less
+memory, though it runs $10$--$26\%$ slower. The segment tree is also simpler and works for any
+associative summary, not just min and max. Lazy \op{Init} costs about $1.4$--$2\times$ in speed.
 
 \section{Implementation}
 

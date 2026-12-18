@@ -1,7 +1,8 @@
 // Range Affine Range Sum with the LH tree (sum version).
 //
-// Same layout as lh_tree.py, with sums instead of min/max:
-// node q (even, 1-based position q) has record q >> 1 holding its value v,
+// Same algorithm as lh_tree.py, with sums instead of min/max. Records are
+// stored in breadth-first (heap) order, level by level, keeping only nodes
+// whose subtree reaches a real position. Each record holds the node's value v,
 // its left and right tags (a*x + c), and the sum of each side subtree with
 // that side's tag applied. A side of a node with lowest set bit L holds
 // exactly L - 1 positions, so no counts are stored. Padding positions are
@@ -13,8 +14,11 @@ static constexpr uint64_t MOD = 998244353;
 struct LHSum {
     struct Node { uint32_t al, bl, ar, br, v, sl, sr; };
     long n, N, root;
+    int levels;
     std::vector<Node> D;
-    std::vector<long> path;
+    std::vector<long> base;   // node with heap index k on level t is D[base[t] + k]
+    std::vector<long> path;   // heap indices of visited nodes
+    std::vector<int> plev;    // and their levels
 
     static inline uint32_t mul(uint64_t x, uint64_t y) { return (uint32_t)(x * y % MOD); }
     static inline uint32_t aff(uint64_t a, uint64_t x, uint64_t b) { return (uint32_t)((a * x + b) % MOD); }
@@ -28,30 +32,39 @@ struct LHSum {
         while ((1L << K) - 1 < n) K++;
         N = (1L << K) - 1;
         root = (N + 1) >> 1;
-        long c = root, L = root, top = root;
-        while (L > 2) { L >>= 1; c = c < n ? c + L : c - L; if (c > top) top = c; }
-        D.assign((top >> 1) + 1, Node{1, 0, 1, 0, 0, 0, 0});
-        path.assign(2 * K, 0);
+        levels = K - 1;
+        base.assign(levels, 0);
+        std::vector<long> cnt(levels);
+        long total = 0;
+        for (int t = 0; t < levels; t++) {
+            long L = 1L << (K - 1 - t);
+            cnt[t] = std::min(1L << t, (n - 1) / (2 * L) + 1);   // node j's subtree starts at 2jL + 1
+            base[t] = total - (1L << t);
+            total += cnt[t];
+        }
+        D.assign(total, Node{1, 0, 1, 0, 0, 0, 0});
+        path.assign(2 * K, 0); plev.assign(2 * K, 0);
         auto val = [&](long q) -> uint32_t { return q <= n ? a[q - 1] : 0; };  // q is 1-based
-        // Build bottom-up by height: lowest set bit 2, then 4, ...
-        for (long Lb = 2; Lb <= root; Lb <<= 1) {
-            for (long q = Lb; q <= top; q += 2 * Lb) {
-                Node &x = D[q >> 1];
+        for (int t = levels - 1; t >= 0; t--) {           // build bottom-up
+            long L = 1L << (K - 1 - t);
+            for (long j = 0; j < cnt[t]; j++) {
+                long k = (1L << t) + j, q = (2 * j + 1) * L;
+                Node &x = D[base[t] + k];
                 x.v = val(q);
-                if (Lb == 2) { x.sl = val(q - 1); x.sr = val(q + 1); }
-                else {
-                    long h = Lb >> 1;
-                    const Node &lc = D[(q - h) >> 1];
-                    x.sl = (uint32_t)(((uint64_t)lc.v + lc.sl + lc.sr) % MOD);
-                    if (((q + h) >> 1) < (long)D.size()) {
-                        const Node &rc = D[(q + h) >> 1];
-                        x.sr = (uint32_t)(((uint64_t)rc.v + rc.sl + rc.sr) % MOD);
-                    } else x.sr = 0;   // right subtree is all padding
-                }
+                if (L == 2) { x.sl = val(q - 1); x.sr = val(q + 1); continue; }
+                auto total_of = [&](long kc) -> uint32_t {
+                    if (kc - (1L << (t + 1)) >= cnt[t + 1]) return 0;   // unreachable: all padding
+                    const Node &c = D[base[t + 1] + kc];
+                    return (uint32_t)(((uint64_t)c.v + c.sl + c.sr) % MOD);
+                };
+                x.sl = total_of(2 * k);
+                x.sr = total_of(2 * k + 1);
             }
         }
     }
     size_t bytes() const { return D.size() * sizeof(Node); }
+    inline Node &at(long k, int t) { return D[base[t] + k]; }
+    inline const Node &at(long k, int t) const { return D[base[t] + k]; }
 
     static inline void tagL(Node &p, uint64_t a, uint64_t b, long L) {
         p.al = mul(a, p.al); p.bl = aff(a, p.bl, b); p.sl = affs(a, p.sl, b, L - 1);
@@ -59,7 +72,7 @@ struct LHSum {
     static inline void tagR(Node &p, uint64_t a, uint64_t b, long L) {
         p.ar = mul(a, p.ar); p.br = aff(a, p.br, b); p.sr = affs(a, p.sr, b, L - 1);
     }
-    // Push parent's side tag (fa, fb) into child ch, whose lowest set bit is Lc.
+    // Push a side tag (fa, fb) into child ch, whose lowest set bit is Lc.
     static inline void pushInto(Node &ch, uint64_t fa, uint64_t fb, long Lc) {
         ch.al = mul(fa, ch.al); ch.bl = aff(fa, ch.bl, fb);
         ch.ar = mul(fa, ch.ar); ch.br = aff(fa, ch.br, fb);
@@ -67,113 +80,113 @@ struct LHSum {
         ch.sl = affs(fa, ch.sl, fb, Lc - 1);
         ch.sr = affs(fa, ch.sr, fb, Lc - 1);
     }
-    inline void pushL(Node &p, long child, long Lc) {
-        if (p.al != 1 || p.bl != 0) { pushInto(D[child >> 1], p.al, p.bl, Lc); p.al = 1; p.bl = 0; }
+    inline void pushL(Node &p, long kc, int tc, long Lc) {
+        if (p.al != 1 || p.bl != 0) { pushInto(at(kc, tc), p.al, p.bl, Lc); p.al = 1; p.bl = 0; }
     }
-    inline void pushR(Node &p, long child, long Lc) {
-        if (p.ar != 1 || p.br != 0) { pushInto(D[child >> 1], p.ar, p.br, Lc); p.ar = 1; p.br = 0; }
+    inline void pushR(Node &p, long kc, int tc, long Lc) {
+        if (p.ar != 1 || p.br != 0) { pushInto(at(kc, tc), p.ar, p.br, Lc); p.ar = 1; p.br = 0; }
     }
 
     // apply x -> a*x + b on positions i..j (inclusive, 0-based)
     void update(long i, long j, uint64_t a, uint64_t b) {
-        long l = i + 1, r = j + 1, c = root, L = root;
-        int m = 0;
+        long l = i + 1, r = j + 1, c = root, L = root, k = 1;
+        int t = 0, m = 0;
         for (;;) {
-            path[m++] = c;
-            Node &s = D[c >> 1];
+            path[m] = k; plev[m++] = t;
+            Node &s = at(k, t);
             long h = L >> 1;
             if (r < c) {
                 if (l == c - L + 1 && r == c - 1) { tagL(s, a, b, L); goto fix; }
-                pushL(s, c - h, h); c -= h; L = h;
+                pushL(s, 2 * k, t + 1, h); c -= h; L = h; k = 2 * k; t++;
             } else if (l > c) {
                 if (l == c + 1 && r == c + L - 1) { tagR(s, a, b, L); goto fix; }
-                pushR(s, c + h, h); c += h; L = h;
+                pushR(s, 2 * k + 1, t + 1, h); c += h; L = h; k = 2 * k + 1; t++;
             } else break;
         }
         {
             long h = L >> 1;
-            D[c >> 1].v = aff(a, D[c >> 1].v, b);
+            Node &s = at(k, t);
+            s.v = aff(a, s.v, b);
             if (l < c) {
-                Node &s = D[c >> 1];
                 if (l == c - L + 1) tagL(s, a, b, L);
                 else {
-                    long d = c - h, Dd = h;
-                    pushL(s, d, Dd);
+                    long d = c - h, Dd = h, kd = 2 * k; int td = t + 1;
+                    pushL(s, kd, td, Dd);
                     for (;;) {
-                        path[m++] = d;
-                        Node &t = D[d >> 1];
+                        path[m] = kd; plev[m++] = td;
+                        Node &u = at(kd, td);
                         long H = Dd >> 1;
                         if (l <= d) {
-                            t.v = aff(a, t.v, b); tagR(t, a, b, Dd);
+                            u.v = aff(a, u.v, b); tagR(u, a, b, Dd);
                             if (l == d) break;
-                            pushL(t, d - H, H); d -= H; Dd = H;
-                        } else if (l == d + 1) { tagR(t, a, b, Dd); break; }
-                        else { pushR(t, d + H, H); d += H; Dd = H; }
+                            pushL(u, 2 * kd, td + 1, H); d -= H; Dd = H; kd = 2 * kd; td++;
+                        } else if (l == d + 1) { tagR(u, a, b, Dd); break; }
+                        else { pushR(u, 2 * kd + 1, td + 1, H); d += H; Dd = H; kd = 2 * kd + 1; td++; }
                     }
                 }
             }
             if (r > c) {
-                Node &s = D[c >> 1];
-                if (r == c + L - 1) tagR(s, a, b, L);
+                Node &s2 = at(k, t);
+                if (r == c + L - 1) tagR(s2, a, b, L);
                 else {
-                    long d = c + h, Dd = h;
-                    pushR(s, d, Dd);
+                    long d = c + h, Dd = h, kd = 2 * k + 1; int td = t + 1;
+                    pushR(s2, kd, td, Dd);
                     for (;;) {
-                        path[m++] = d;
-                        Node &t = D[d >> 1];
+                        path[m] = kd; plev[m++] = td;
+                        Node &u = at(kd, td);
                         long H = Dd >> 1;
                         if (r >= d) {
-                            t.v = aff(a, t.v, b); tagL(t, a, b, Dd);
+                            u.v = aff(a, u.v, b); tagL(u, a, b, Dd);
                             if (r == d) break;
-                            pushR(t, d + H, H); d += H; Dd = H;
-                        } else if (r == d - 1) { tagL(t, a, b, Dd); break; }
-                        else { pushL(t, d - H, H); d -= H; Dd = H; }
+                            pushR(u, 2 * kd + 1, td + 1, H); d += H; Dd = H; kd = 2 * kd + 1; td++;
+                        } else if (r == d - 1) { tagL(u, a, b, Dd); break; }
+                        else { pushL(u, 2 * kd, td + 1, H); d -= H; Dd = H; kd = 2 * kd; td++; }
                     }
                 }
             }
         }
     fix:
-        for (int k = m - 1; k > 0; k--) {
-            long q = path[k];
-            const Node &t = D[q >> 1];
-            uint32_t tot = (uint32_t)(((uint64_t)t.v + t.sl + t.sr) % MOD);
-            long L2 = q & -q;
-            if (q & (L2 << 1)) D[(q - L2) >> 1].sr = tot;
-            else               D[(q + L2) >> 1].sl = tot;
+        for (int q = m - 1; q > 0; q--) {
+            long kk = path[q]; int tt = plev[q];
+            const Node &u = at(kk, tt);
+            uint32_t tot = (uint32_t)(((uint64_t)u.v + u.sl + u.sr) % MOD);
+            Node &p = at(kk >> 1, tt - 1);
+            if (kk & 1) p.sr = tot; else p.sl = tot;
         }
     }
 
     // sum of positions i..j (inclusive). Read-only: carries the tag (ta, tb) down.
     uint32_t sum(long i, long j) const {
-        long l = i + 1, r = j + 1, c = root, L = root;
+        long l = i + 1, r = j + 1, c = root, L = root, k = 1;
+        int t = 0;
         uint64_t ta = 1, tb = 0;
         for (;;) {
-            const Node &s = D[c >> 1];
+            const Node &s = at(k, t);
             long h = L >> 1;
             if (r < c) {
                 if (l == c - L + 1 && r == c - 1) return affs(ta, s.sl, tb, L - 1);
-                tb = aff(ta, s.bl, tb); ta = mul(ta, s.al); c -= h; L = h;
+                tb = aff(ta, s.bl, tb); ta = mul(ta, s.al); c -= h; L = h; k = 2 * k; t++;
             } else if (l > c) {
                 if (l == c + 1 && r == c + L - 1) return affs(ta, s.sr, tb, L - 1);
-                tb = aff(ta, s.br, tb); ta = mul(ta, s.ar); c += h; L = h;
+                tb = aff(ta, s.br, tb); ta = mul(ta, s.ar); c += h; L = h; k = 2 * k + 1; t++;
             } else break;
         }
-        const Node &s = D[c >> 1];
+        const Node &s = at(k, t);
         long h = L >> 1;
         uint64_t acc = aff(ta, s.v, tb);
         if (l < c) {
             if (l == c - L + 1) acc += affs(ta, s.sl, tb, L - 1);
             else {
                 uint64_t fa = mul(ta, s.al), fb = aff(ta, s.bl, tb);
-                long d = c - h, Dd = h;
+                long d = c - h, Dd = h, kd = 2 * k; int td = t + 1;
                 for (;;) {
-                    const Node &t = D[d >> 1];
+                    const Node &u = at(kd, td);
                     if (l <= d) {
-                        acc += aff(fa, t.v, fb) + (uint64_t)affs(fa, t.sr, fb, Dd - 1);
+                        acc += aff(fa, u.v, fb) + (uint64_t)affs(fa, u.sr, fb, Dd - 1);
                         if (l == d) break;
-                        fb = aff(fa, t.bl, fb); fa = mul(fa, t.al); Dd >>= 1; d -= Dd;
-                    } else if (l == d + 1) { acc += affs(fa, t.sr, fb, Dd - 1); break; }
-                    else { fb = aff(fa, t.br, fb); fa = mul(fa, t.ar); Dd >>= 1; d += Dd; }
+                        fb = aff(fa, u.bl, fb); fa = mul(fa, u.al); Dd >>= 1; d -= Dd; kd = 2 * kd; td++;
+                    } else if (l == d + 1) { acc += affs(fa, u.sr, fb, Dd - 1); break; }
+                    else { fb = aff(fa, u.br, fb); fa = mul(fa, u.ar); Dd >>= 1; d += Dd; kd = 2 * kd + 1; td++; }
                 }
             }
         }
@@ -181,15 +194,15 @@ struct LHSum {
             if (r == c + L - 1) acc += affs(ta, s.sr, tb, L - 1);
             else {
                 uint64_t fa = mul(ta, s.ar), fb = aff(ta, s.br, tb);
-                long d = c + h, Dd = h;
+                long d = c + h, Dd = h, kd = 2 * k + 1; int td = t + 1;
                 for (;;) {
-                    const Node &t = D[d >> 1];
+                    const Node &u = at(kd, td);
                     if (r >= d) {
-                        acc += aff(fa, t.v, fb) + (uint64_t)affs(fa, t.sl, fb, Dd - 1);
+                        acc += aff(fa, u.v, fb) + (uint64_t)affs(fa, u.sl, fb, Dd - 1);
                         if (r == d) break;
-                        fb = aff(fa, t.br, fb); fa = mul(fa, t.ar); Dd >>= 1; d += Dd;
-                    } else if (r == d - 1) { acc += affs(fa, t.sl, fb, Dd - 1); break; }
-                    else { fb = aff(fa, t.bl, fb); fa = mul(fa, t.al); Dd >>= 1; d -= Dd; }
+                        fb = aff(fa, u.br, fb); fa = mul(fa, u.ar); Dd >>= 1; d += Dd; kd = 2 * kd + 1; td++;
+                    } else if (r == d - 1) { acc += affs(fa, u.sl, fb, Dd - 1); break; }
+                    else { fb = aff(fa, u.bl, fb); fa = mul(fa, u.al); Dd >>= 1; d -= Dd; kd = 2 * kd; td++; }
                 }
             }
         }

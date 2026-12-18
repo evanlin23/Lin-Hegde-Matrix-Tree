@@ -4,7 +4,7 @@ The LH tree stores a sequence of n numbers (any n), all initially 0. It supports
 
 Evan Lin and Roshan Hegde wrote it for Homework 7 of the CS 225 Honors Supplement at the University of Illinois Urbana-Champaign, Spring 2024, before we knew about segment trees. It turns out to be a lazy segment tree with an in-order layout.
 
-In a fair comparison against the standard lazy segment tree (both equally optimized, in C++, CPython and PyPy), the two are within about 15% on speed. Which one wins depends on n and the runtime, and the LH tree is faster on short ranges. The LH tree provably uses at most 3/4 of the standard segment tree's memory. A segment tree that folds its bottom level the same way uses even less, so the LH tree is a competitive variant, not a better structure. See Section 6 of the PDF.
+In a fair comparison against an equally optimized lazy segment tree (C++, pinned, with confidence intervals), the LH tree with breadth-first node layout is 3–11% faster while it fits in cache, and ties beyond that. That holds both on our own range-min benchmark and on Library Checker's official Range Affine Range Sum tests. It provably uses at most 3/4 of the standard segment tree's memory. A segment tree that folds its bottom level uses less memory (but runs slower), so the LH tree is a competitive variant, not a better structure. See Section 6 of the PDF and `bench/RESULTS.md`.
 
 | File | What it is |
 |---|---|

@@ -298,13 +298,13 @@ storing the bottom values without tags. A structure that does that more aggressi
 less memory, whichever layout it has.
 
 \paragraph{Summary.}
-The LH tree is a competitive lazy segment tree. On our test machine, with breadth-first
-record layout, it is $3$--$11\%$ faster than an equally optimized segment tree while it fits in
-cache, and ties beyond that. Speed comparisons at this scale depend on the CPU, so other
-machines may rank them differently. It provably uses at most $3/4$ of the standard segment tree's memory. It is not better
-than segment trees in general. A segment tree with the same bottom-level trick uses less
-memory, though it runs $10$--$26\%$ slower. The segment tree is also simpler and works for any
-associative summary, not just min and max. Lazy \op{Init} costs about $1.4$--$2\times$ in speed.
+The LH tree is a competitive lazy segment tree: about the same speed as an equally optimized
+segment tree, and provably at most $3/4$ of the standard segment tree's memory. On our test
+machine it was $3$--$11\%$ faster in cache and tied beyond, but speed differences this small
+depend on the CPU. It is not better than segment trees in general. A segment tree with the same
+bottom-level trick uses less memory, though it runs $10$--$26\%$ slower. The segment tree is also
+simpler and works for any associative summary, not just min and max. Lazy \op{Init} costs about
+$1.4$--$2\times$ in speed.
 
 \section{Implementation}
 

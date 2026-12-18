@@ -4,12 +4,14 @@ All numbers below come from one machine: a 4-vCPU cloud VM (Intel Xeon @ 2.30 GH
 
 ## Summary
 
-Compared with a lazy segment tree optimized with the same tricks, the LH tree with breadth-first record layout:
-- **is faster while the tree fits in cache:** 0.89–0.97× the time for n ≤ 256,000;
-- **ties beyond that:** 0.99–1.01× for n from 1 million to 16 million, and 0.99–1.02× on Library Checker's official tests;
-- **uses 0.72–0.75× the memory** of the standard segment tree, provably at most 3/4.
+**About the same speed as an equally optimized lazy segment tree, and provably less memory than the standard one.**
 
-A segment tree that folds its bottom level uses 0.50× the memory but runs 10–26% slower. Overall the LH tree is as fast as or faster than an equally optimized lazy segment tree at every size tested, on less memory than the standard one. It is not faster by a large margin anywhere outside the cache.
+Details on this machine, against a lazy segment tree optimized with the same tricks, with the LH tree in breadth-first record layout:
+- **in cache:** 0.89–0.97× the time for n ≤ 256,000;
+- **beyond the cache:** 0.99–1.01× for n from 1 million to 16 million, and 0.99–1.02× on Library Checker's official tests;
+- **memory:** 0.72–0.75× the standard segment tree's, provably at most 3/4.
+
+Speed differences this small depend on the CPU, so other machines may rank the two differently. A segment tree that folds its bottom level uses 0.50× the memory but runs 10–26% slower.
 
 ## Structures
 

@@ -12,7 +12,7 @@ In a fair comparison against the standard lazy segment tree (both equally optimi
 | `paper/lh_tree.tex` | LaTeX source for the writeup |
 | `lh_tree.py` | Standalone Python implementation |
 | `test_lh_tree.py` | Tests against a brute-force list |
-| `bench/` | Fair benchmarks against lazy segment trees (`bench.cpp` in C++, `benchmark.py` in Python) |
+| `bench/` | Fair benchmarks against lazy segment trees: C++ (`bench.cpp`), Python (`benchmark.py`), Library Checker's official tests (`library_checker/run.sh`), cachegrind counts. All results are in `bench/RESULTS.md` |
 | `homework225.pdf` | The original April 2024 version, kept for reference |
 
 ```python

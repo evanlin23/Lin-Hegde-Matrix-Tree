@@ -216,7 +216,7 @@ then reads as identity tags over zeros, which is exactly right. The code above r
 \label{sec:perf}
 
 \paragraph{Setup.}
-We compare against the lazy segment tree of the AtCoder Library, the standard
+We compare against a lazy segment tree in the design of the AtCoder Library, the standard
 implementation: $2s$ nodes holding a min and a max, $s$ tags, where $s$ is the smallest power
 of two $\ge n$. To make the comparison fair, both structures get the same optimizations:
 flat arrays, loops instead of recursion, and inlined pushes. The segment tree also gets the
@@ -246,15 +246,28 @@ $10^7$    & 799 & 887 &      &      & 0.56 \\
 \end{center}
 
 \paragraph{Speed.}
-On this mixed workload the two structures are within about $15\%$ of each other, and which
-one wins depends on $n$ and on the runtime. The LH tree is ahead for small $n$, and on
-CPython up to $n = 10^5$. The segment tree is ahead for $n \ge 10^6$ in C++ and everywhere on
-PyPy. Other mixes in C++ show the same pattern, plus one clear case each way. With only short
-ranges (under $64$), the LH tree is $13$--$29\%$ faster at every size tested. With only long
-ranges, or mostly updates, the segment tree is about $13\%$ faster at $n = 10^6$.
-\texttt{clang++} and \texttt{g++ -O3 -march=native} give ratios between $0.93$ and $1.04$.
-Before the segment tree had the read-only query, the LH tree looked up to $35\%$ faster on
-query-heavy work. That gap came from the query style, not from the layout.
+On this mixed workload the two structures are within about $15\%$ of each other. Which one
+wins depends mainly on whether the tree fits in cache. Pinned to one core, with $95\%$
+confidence intervals, the LH tree is $4$--$12\%$ faster up to $n = 256{,}000$ (about the L2
+size here) and $4$--$10\%$ slower from $n = 10^6$ on. With only short ranges it is faster at
+every size tested ($13$--$29\%$). On CPython it is faster for small $n$, and on PyPy it is
+slower. Before the segment tree had the read-only query, the LH tree looked up to $35\%$
+faster on query-heavy work. That gap came from the query style, not from the layout.
+
+The instruction and cache counts explain the crossover. The LH tree runs $23$--$29\%$ fewer
+instructions at every size and has fewer last-level cache misses. But at large $n$ it
+mispredicts more branches ($38$ versus $31$ per operation at $n = 4 \times 10^6$), likely
+because of the three-way, data-dependent choice at each level of its walks. These counts
+come from cachegrind, because this VM exposes no hardware counters.
+
+\paragraph{A standard problem.}
+On Library Checker's \emph{Range Affine Range Sum}, using its official test generators, we
+ran a sum version of the LH tree, the AtCoder Library's \texttt{lazy\_segtree}, and a
+hand-specialized segment tree with the same tricks. All three match the official reference
+on all $19$ tests. The LH tree takes $0.56$--$0.61\times$ the AtCoder Library's time, but so
+does the specialized segment tree. Against that one, the LH tree is $0$--$9\%$ slower, and
+it stores the least data ($0.57\times$ the library's, $0.85\times$ the specialized tree's).
+\texttt{bench/RESULTS.md} has every table, the methodology and the limitations.
 
 \paragraph{Memory.}
 Against the standard segment tree, the saving is guaranteed.
@@ -281,9 +294,9 @@ storing the bottom values without tags. A structure that does that more aggressi
 less memory, whichever layout it has.
 
 \paragraph{Summary.}
-The LH tree is a competitive lazy segment tree. It matches the standard implementation on
-speed to within about $15\%$ on mixed work, is faster on short ranges, and provably uses at
-most $3/4$ of its memory. It is not better
+The LH tree is a competitive lazy segment tree. It matches an equally optimized segment tree
+on speed to within about $15\%$: faster while it fits in cache or when ranges are short,
+slower beyond that. It provably uses at most $3/4$ of the standard segment tree's memory. It is not better
 than segment trees in general: a segment tree with the same bottom-level trick uses less
 memory, and the segment tree is simpler and works for any associative summary, not just min
 and max. Lazy \op{Init} costs about $1.4$--$2\times$ in speed.

@@ -8,3 +8,4 @@ paper/lh_tree.pdf
 __pycache__/
 .pytest_cache/
 bench/bench
+bench/library_checker/.cache/

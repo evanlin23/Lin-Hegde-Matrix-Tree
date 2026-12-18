@@ -62,13 +62,21 @@ STRUCTS = {
     "LH tree (lazy=True)": lambda n: LHTree(n, lazy=True),
 }
 
-REPS = 7
+REPS = 9
+
+
+def median_ci(xs, B=2000):
+    """Median and a 95% bootstrap confidence interval for it."""
+    rng = random.Random(12345)
+    meds = sorted(statistics.median(rng.choices(xs, k=len(xs))) for _ in range(B))
+    return statistics.median(xs), meds[int(0.025 * B)], meds[int(0.975 * B)]
+
 
 if __name__ == "__main__":
     sizes = [int(a) for a in sys.argv[1:]] or [1_000, 100_000, 1_000_000]
     print(f"{M:,} random operations (1/3 Shift, 1/3 Scale, 1/3 Minimum), "
           f"{sys.implementation.name} {sys.version.split()[0]}; median of {REPS} interleaved runs")
-    print(f"{'n':>10}  {'structure':22} {'us/op':>7} {'init':>9} {'entries':>11} {'(MB at 8 B)':>11}")
+    print(f"{'n':>10}  {'structure':22} {'us/op [95% CI]':>22} {'init':>9} {'entries':>11} {'(MB at 8 B)':>11}")
     for n in sizes:
         ops = workload(n)
         times = {name: [] for name in STRUCTS}
@@ -82,7 +90,8 @@ if __name__ == "__main__":
                     ref = out
                 assert all(abs(a - b) <= 1e-6 * max(1, abs(b)) for a, b in zip(out, ref)), name
         for name in STRUCTS:
-            t = statistics.median(times[name])
+            t, lo, hi = median_ci(times[name])
             init, (mem0, mem1) = info[name]
             mem = max(mem0, mem1)  # lazy mode grows as it is used: report the end state
-            print(f"{n:>10,}  {name:22} {t/M*1e6:7.2f} {init*1e3:7.1f}ms {mem:11,} {mem*8/2**20:9.1f}")
+            print(f"{n:>10,}  {name:22} {t/M*1e6:7.2f} [{lo/M*1e6:5.2f},{hi/M*1e6:6.2f}] "
+                  f"{init*1e3:7.1f}ms {mem:11,} {mem*8/2**20:9.1f}")

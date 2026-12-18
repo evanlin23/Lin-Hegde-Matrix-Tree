@@ -513,21 +513,63 @@ static int check() {
     return bad;
 }
 
+// Median and a 95% bootstrap confidence interval for the median.
+static void median_ci(vector<double> xs, double &med, double &lo, double &hi) {
+    sort(xs.begin(), xs.end());
+    med = xs[xs.size() / 2];
+    uint64_t saved = rng_state;
+    rng_state = 12345;
+    vector<double> meds;
+    for (int b = 0; b < 2000; b++) {
+        vector<double> ys(xs.size());
+        for (auto &y : ys) y = xs[below((long)xs.size())];
+        sort(ys.begin(), ys.end());
+        meds.push_back(ys[ys.size() / 2]);
+    }
+    sort(meds.begin(), meds.end());
+    lo = meds[50]; hi = meds[1949];
+    rng_state = saved;
+}
+
+static int env_int(const char *k, int dflt) { const char *v = getenv(k); return v ? atoi(v) : dflt; }
+
+// Environment options:
+//   MIX   = mixed | short | long | queries | updates   (workload, default mixed)
+//   REPS  = interleaved repetitions per size (default 7)
+//   OPS   = operations per run (default 2,000,000)
+//   ONLY  = seg | fold | lh | none: build that structure once at the first size,
+//           run the workload once, and exit (for cachegrind and peak RSS;
+//           "none" only generates the workload, as a baseline to subtract)
 int main(int argc, char **argv) {
-    if (check()) return 1;
     const char *mix = getenv("MIX");
     string name = mix ? mix : "mixed";
     if (name == "short") p_short = 100;
     else if (name == "long") p_short = 0;
     else if (name == "queries") p_query = 80;
     else if (name == "updates") p_query = 20;
-    printf("workload: %s\n", name.c_str());
-    const int M = 2000000, REPS = 7;
+    const int M = env_int("OPS", 2000000), REPS = env_int("REPS", 7);
     vector<int> sizes;
     for (int k = 1; k < argc; k++) sizes.push_back(atoi(argv[k]));
     if (sizes.empty()) sizes = {1000, 100000, 1000000, 1 << 20, 10000000};
-    printf("%d random operations (1/3 Shift, 1/3 Scale, 1/3 Minimum), median of %d interleaved runs\n", M, REPS);
-    printf("%10s  %-18s %8s %12s %8s\n", "n", "structure", "ns/op", "memory", "ratio");
+
+    if (const char *only = getenv("ONLY")) {
+        string o = only;
+        int n = sizes[0];
+        auto ops = workload(n, M, 42, false);
+        double t = 0;
+        size_t bytes = 0;
+        if (o == "seg") { SegTree st(n); st.walk_query = true; bytes = st.bytes(); t = run(st, ops, nullptr); }
+        else if (o == "fold") { SegTreeFold sf(n); bytes = sf.bytes(); t = run(sf, ops, nullptr); }
+        else if (o == "lh") { LHTree lh(n); bytes = lh.bytes(); t = run(lh, ops, nullptr); }
+        printf("%s n=%d ops=%d time=%.3fs bytes=%zu\n", o.c_str(), n, M, t, bytes);
+        return 0;
+    }
+
+    if (check()) return 1;
+    printf("workload: %s\n", name.c_str());
+    printf("%d random operations (1/3 Shift, 1/3 Scale, 1/3 Minimum), %d interleaved runs; "
+           "median ns/op with 95%% bootstrap CI\n", M, REPS);
+    printf("%10s  %-18s %24s %10s  %s\n", "n", "structure", "ns/op [95% CI]", "memory", "vs best segment tree");
     for (int n : sizes) {
         auto ops = workload(n, M, 42, false);
         vector<double> ts, tr, tw, tl, tf;
@@ -545,17 +587,22 @@ int main(int argc, char **argv) {
                 fabs(os[k] - orr[k]) > 1e-9 * max(1.0, fabs(os[k])) ||
                 fabs(os[k] - of[k]) > 1e-9 * max(1.0, fabs(os[k])) ||
                 fabs(os[k] - ow[k]) > 1e-9 * max(1.0, fabs(os[k]))) { printf("answers differ at query %zu\n", k); return 1; }
-        sort(ts.begin(), ts.end()); sort(tr.begin(), tr.end()); sort(tl.begin(), tl.end());
-        sort(tf.begin(), tf.end()); sort(tw.begin(), tw.end());
-        double mf = tf[REPS / 2] / M * 1e9;
-        // Compare against the best of the segment tree's three query styles.
-        double t0 = ts[REPS / 2], t1 = tr[REPS / 2], t2 = tw[REPS / 2];
-        double ms = min(t0, min(t1, t2)) / M * 1e9, ml = tl[REPS / 2] / M * 1e9;
-        const char *which = t0 <= t1 && t0 <= t2 ? "pushing query" : t1 <= t2 ? "recursive read-only query" : "walk query";
-        printf("%10d  %-18s %8.1f %9.1f MB  (best: %s)\n", n, "lazy segment tree", ms, bs / 1048576.0, which);
-        printf("%10d  %-18s %8.1f %9.1f MB %7.2fx time, %.2fx memory\n", n, "folded seg. tree", mf, bf / 1048576.0,
-               mf / ms, (double)bf / bs);
-        printf("%10d  %-18s %8.1f %9.1f MB %7.2fx time, %.2fx memory\n", n, "LH tree", ml, bl / 1048576.0,
-               ml / ms, (double)bl / bs);
+        // The segment tree is reported with the best of its three query styles.
+        struct Row { const char *name; vector<double> *t; size_t bytes; };
+        vector<double> *best = &ts;
+        const char *bname = "segment tree (pushing query)";
+        auto med = [&](vector<double> &v) { vector<double> c = v; sort(c.begin(), c.end()); return c[c.size() / 2]; };
+        if (med(tr) < med(*best)) { best = &tr; bname = "segment tree (recursive RO query)"; }
+        if (med(tw) < med(*best)) { best = &tw; bname = "segment tree (walk query)"; }
+        double mb, lb, hb;
+        median_ci(*best, mb, lb, hb);
+        for (Row row : {Row{bname, best, bs}, Row{"folded seg. tree", &tf, bf}, Row{"LH tree", &tl, bl}}) {
+            double m, lo, hi;
+            median_ci(*row.t, m, lo, hi);
+            printf("%10d  %-34s %7.1f [%6.1f,%6.1f] %7.1f MB", n, row.name, m / M * 1e9, lo / M * 1e9, hi / M * 1e9,
+                   row.bytes / 1048576.0);
+            if (row.t != best) printf("  %.2fx time, %.2fx memory", m / mb, (double)row.bytes / bs);
+            printf("\n");
+        }
     }
 }

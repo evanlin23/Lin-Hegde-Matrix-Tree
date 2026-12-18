@@ -9,3 +9,4 @@ __pycache__/
 .pytest_cache/
 bench/bench
 bench/library_checker/.cache/
+.venv/

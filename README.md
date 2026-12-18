@@ -38,7 +38,6 @@ Tools, once. `xcode-select` installs clang and git; PyPy is optional:
 
 ```sh
 xcode-select --install
-python3 -m pip install pytest
 brew install pypy3.10
 ```
 
@@ -50,10 +49,13 @@ cd Lin-Hegde-Matrix-Tree
 git checkout fix/lh-tree-writeup
 ```
 
-Correctness, then the C++ benchmark. It checks correctness first, then times sizes from in-cache to far beyond. `MIX` can be `short`, `long`, `queries` or `updates`, and `VARIANTS=all` adds the experiments that lost:
+Correctness, then the C++ benchmark. Homebrew's Python refuses system-wide `pip install`, so pytest goes in a virtual environment. The benchmark checks correctness first, then times sizes from in-cache to far beyond. `MIX` can be `short`, `long`, `queries` or `updates`, and `VARIANTS=all` adds the experiments that lost:
 
 ```sh
-python3 -m pytest test_lh_tree.py
+python3 -m venv .venv
+source .venv/bin/activate
+pip install pytest
+python -m pytest test_lh_tree.py
 g++ -O2 -std=c++17 -o bench/bench bench/bench.cpp
 REPS=11 bench/bench 1000 4000 16000 64000 256000 1000000 4000000 16000000
 MIX=short bench/bench 1000 100000 1000000
